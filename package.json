@@ -1,0 +1,15 @@
+{
+  "name": "decoy-keys",
+  "version": "0.1.0",
+  "description": "Run a coding agent without giving it your real API keys. A local proxy swaps decoys for the real ones, only toward the provider.",
+  "license": "Apache-2.0",
+  "author": "Kanaeru Labs",
+  "type": "module",
+  "keywords": ["api-key", "secrets", "coding-agent", "credential-proxy", "prompt-injection", "llm", "security"],
+  "bin": { "decoy-keys": "bin/decoy-keys.js" },
+  "exports": { ".": "./src/guard.js", "./package.json": "./package.json" },
+  "files": ["bin", "src", "LICENSE", "NOTICE", "README.md", "SECURITY.md", "CHANGELOG.md"],
+  "engines": { "node": ">=20" },
+  "os": ["linux", "darwin"],
+  "scripts": { "test": "node --test" }
+}
