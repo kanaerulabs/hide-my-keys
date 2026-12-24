@@ -1,13 +1,16 @@
 # decoy-keys
 
-Run a coding agent without giving it your real API keys.
+Run a coding agent without giving it your real API keys, and choose which sites it may reach.
 
 ```
-$ npx decoy-keys -- claude
+$ npx decoy-keys --allow github.com,registry.npmjs.org -- claude
 decoy-keys: ANTHROPIC_API_KEY is a decoy; the real one goes only to api.anthropic.com
+decoy-keys: the proxy reaches only api.anthropic.com, github.com, registry.npmjs.org
 ```
 
 The agent, and everything it starts, sees a key that looks right and opens nothing. A small proxy on your machine swaps in the real one, only on requests to the provider that key is for. If the decoy ends up in a log, a commit, a chat transcript or a stranger's server, it is worthless there.
+
+With `--allow`, the same proxy refuses every site you didn't name. Leave it out, and only the keys are guarded.
 
 ## What it protects, and what it doesn't
 
@@ -19,9 +22,10 @@ Read this first.
 | A planted instruction makes the agent send its environment somewhere | Stopped | Stopped |
 | The agent goes looking for the key on your machine | **Not stopped.** It runs as you, so it can read your shell's startup files, or this process's own environment | Stopped, as long as that user can't read your files |
 | The agent spends money with the key while it runs | Not stopped | Not stopped |
-| The agent sends your code somewhere | Not stopped | Not stopped |
+| The agent sends your code to a site you didn't `--allow` | Refused for programs that use the proxy, which most do. **A program that ignores the proxy settings gets through** | The same, and stopped for all of them with [two firewall rules](#close-the-way-around-it) |
+| The agent sends your code to a site you did `--allow` | Not stopped | Not stopped |
 
-It takes the key away from the agent. It is not a sandbox. If you need to control what an agent can read or where it can connect, use one, and put this next to it.
+It is not a sandbox. If you need to control which files an agent can read, use one, and put this next to it.
 
 ## Use it
 
@@ -50,6 +54,17 @@ npx decoy-keys --key GROQ_API_KEY=api.groq.com --key MY_KEY=api.example.com:x-ap
 
 Other variables that look like secrets are passed through, and it tells you which. `--strict` stops instead.
 
+### Choose the sites
+
+```sh
+npx decoy-keys --allow github.com,registry.npmjs.org -- claude
+npx decoy-keys --allow-none -- claude       # only the sites your keys are for
+```
+
+Names are exact: `github.com` does not cover `api.github.com`. Only port 443 is open, so `git` over SSH does not work, and a name that leads into a private network is refused. The sites your guarded keys are for are always on the list.
+
+At the end it prints the sites that were refused, so you can see what to add. Allow a site only if you would let the agent post your code there: anything it can reach, it can write to.
+
 ### As another user
 
 This is the setup that keeps the key from an agent that goes looking. Make a user for agents once, then:
@@ -65,17 +80,28 @@ sudo -iu agent
 
 The settings file holds decoys in place of the guarded keys. While the proxy runs, anyone who has it can spend on your account through the proxy, so keep it to that user.
 
+### Close the way around it
+
+`--allow` works on programs that use the proxy. On Linux, when the agent runs as another user, two firewall rules make the proxy its only way out:
+
+```sh
+sudo iptables  -A OUTPUT -m owner --uid-owner agent ! -o lo -j REJECT
+sudo ip6tables -A OUTPUT -m owner --uid-owner agent ! -o lo -j REJECT
+```
+
+They last until the machine restarts. The agent can still reach services on your own machine, the DNS resolver among them.
+
 ## How it works
 
 1. It draws a decoy for each key: same public prefix, same length, random after that. If the key appears in any other variable, it is replaced there too.
 2. It makes a certificate authority in memory for this run and starts a proxy on `127.0.0.1`.
 3. It starts your command with the decoys, the proxy's address and that authority's certificate. The certificate is trusted by that command only. Nothing is added to your system.
-4. The proxy opens connections to the hosts in your rules, and to no others. There it swaps the decoy for the real key and sends the request on over a normal, verified TLS connection.
-5. Every other connection is passed along unopened.
+4. The proxy looks inside connections to the hosts your keys are for, and no others. There it swaps the decoy for the real key and sends the request on over a normal, verified TLS connection.
+5. Every other connection is passed along unopened, or refused if you gave a list and it isn't on it.
 
 A decoy in the wrong place gets a 403 that says so: another guarded host, another header, the address. Requests to loopback, cloud metadata addresses and your own machine are refused.
 
-That is about 1,100 lines in five files, comments included, with nothing to install underneath. Please read them before you trust them with a key: start at [`src/proxy.js`](src/proxy.js).
+That is about 1,200 lines in five files, comments included, with nothing to install underneath. Please read them before you trust them with a key: start at [`src/proxy.js`](src/proxy.js).
 
 ## Good to know
 
@@ -88,11 +114,11 @@ That is about 1,100 lines in five files, comments included, with nothing to inst
 
 ## Others in this space
 
-If you want a hosted vault, team policies or a full sandbox, there are bigger projects that do more. This one does one thing, and is short enough to check.
+If you want a hosted vault, team policies or a full sandbox, there are bigger projects that do more. This one is short enough to check.
 
 ## Where it comes from
 
-[Kanaeru Labs](https://kanaeru.ai) runs coding agents for a living. This began as the part that keeps provider keys out of their reach.
+[Kanaeru Labs](https://kanaeru.ai) runs coding agents for a living. This began as the part that keeps provider keys out of their reach and holds them to the sites a job needs.
 
 Found a hole? See [SECURITY.md](SECURITY.md). Everything else: [CONTRIBUTING.md](CONTRIBUTING.md).
 

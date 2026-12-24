@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import { test } from "node:test";
 import tls from "node:tls";
-import { isPrivateLiteral, publicAddressLookup, startProxy } from "../src/proxy.js";
+import { isNotPublic, isPrivateLiteral, publicAddressLookup, startProxy } from "../src/proxy.js";
 import { createCertificateAuthority } from "../src/certificates.js";
 
 // Synthetic values only.
@@ -55,7 +55,7 @@ async function fakeProviders() {
   };
 }
 
-async function harness() {
+async function harness(options = {}) {
   const providers = await fakeProviders();
   const ca = createCertificateAuthority();
   const events = [];
@@ -65,6 +65,7 @@ async function harness() {
     onEvent: (event) => events.push(event),
     upstreamCa: [providers.upstreamCa.certificatePem],
     dialTarget: providers.dialTarget,
+    ...options,
   });
   const proxyPort = proxy.port;
   return {
@@ -701,4 +702,70 @@ test("a request the client gives up on is still reported", async () => {
     await proxy.close();
     upstream.close();
   }
+});
+
+test("with a list of allowed sites, nothing else is reachable", async () => {
+  const h = await harness({ allowedHosts: ["docs.example.org"] });
+  try {
+    // A host a key is for needs no entry of its own.
+    const res = await httpsThrough(h.proxyPort, "api.anthropic.com", h.ca.certificatePem, { "x-api-key": KEY.decoy });
+    assert.equal(res.status, 200);
+    assert.equal(h.providers.seen[0].apiKey, KEY.real);
+    for (const [target, expected] of [
+      ["docs.example.org:443", 200],
+      ["DOCS.example.org:443", 200],
+      ["docs.example.org:80", 403],
+      ["docs.example.org:22", 403],
+      ["api.anthropic.com:80", 403],
+      ["evil-docs.example.org:443", 403],
+      ["docs.example.org.evil.example:443", 403],
+      ["example.org:443", 403],
+      ["93.184.216.34:443", 403],
+      ["127.0.0.1:443", 403],
+    ]) {
+      const { status, socket } = await connectThrough(h.proxyPort, target);
+      socket.destroy();
+      assert.equal(status, expected, target);
+    }
+    const refused = h.events.filter((event) => event.kind === "refused");
+    assert.equal(refused.length, 8);
+    assert.ok(refused.every((event) => event.reason === "not on the list of allowed sites"));
+  } finally {
+    await h.close();
+  }
+});
+
+test("an empty list leaves only the hosts the keys are for", async () => {
+  const h = await harness({ allowedHosts: [] });
+  try {
+    for (const [target, expected] of [["api.openai.com:443", 200], ["docs.example.org:443", 403]]) {
+      const { status, socket } = await connectThrough(h.proxyPort, target);
+      socket.destroy();
+      assert.equal(status, expected, target);
+    }
+  } finally {
+    await h.close();
+  }
+});
+
+test("an allowed name that resolves into a private network is refused", async () => {
+  const ca = createCertificateAuthority();
+  const proxy = await startProxy({ ca, swaps: SWAPS, allowedHosts: ["docs.example.org"], resolve: resolvesTo("10.1.2.3") });
+  try {
+    const tunnel = await connectThrough(proxy.port, "docs.example.org:443");
+    tunnel.socket.destroy();
+    assert.equal(tunnel.status, 403);
+    const opened = await httpsThrough(proxy.port, "api.anthropic.com", ca.certificatePem, { "x-api-key": KEY.decoy });
+    assert.equal(opened.status, 502, "a guarded host is held to the same");
+  } finally {
+    await proxy.close();
+  }
+});
+
+test("isNotPublic tells public addresses from every other kind", () => {
+  for (const address of ["10.1.2.3", "172.16.3.4", "172.31.0.1", "192.168.1.5", "100.64.0.3", "169.254.169.254", "127.0.0.1", "224.1.2.3", "255.255.255.255", "203.0.113.9",
+    "fd12::1", "fe80::1", "::1", "::ffff:10.1.2.3", "ff02::1", "2001:db8::1", "2002:0a01:0203::1", "64:ff9b::10.1.2.3"]) {
+    assert.equal(isNotPublic(address), true, address);
+  }
+  for (const address of ["1.1.1.1", "172.32.0.1", "192.169.0.1", "100.128.0.1", "2606:4700:4700::1111", "64:ff9b::1.1.1.1"]) assert.equal(isNotPublic(address), false, address);
 });

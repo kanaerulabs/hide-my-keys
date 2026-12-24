@@ -21,6 +21,7 @@ const NO_PROXY = "localhost,127.0.0.1,::1";
  * @param {object} options
  * @param {Record<string, string | undefined>} options.env the environment holding the real keys
  * @param {Readonly<Record<string, import("./decoys.js").Rule>>} [options.rules] added to, or in place of, the default ones
+ * @param {readonly string[]} [options.allowedHosts] when given, the proxy reaches only these and the hosts the keys are for
  * @param {boolean} [options.shared] let other users read the certificate, for a command that runs as one
  * @param {(event: import("./proxy.js").ProxyEvent) => void} [options.onEvent]
  * @param {object} [options.proxy] for tests: passed to startProxy
@@ -33,7 +34,7 @@ const NO_PROXY = "localhost,127.0.0.1,::1";
  *   close: () => Promise<void>,
  * }>} `env` is the whole environment for the command, `changed` the part that differs
  */
-export async function startGuard({ env, rules = {}, shared = false, onEvent, proxy: proxyOptions = {} }) {
+export async function startGuard({ env, rules = {}, allowedHosts, shared = false, onEvent, proxy: proxyOptions = {} }) {
   const allRules = { ...DEFAULT_RULES, ...rules };
   for (const name of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]) {
     if (env[name]) throw new Error(`${name} is already set. decoy-keys cannot pass requests on to another proxy.`);
@@ -69,7 +70,7 @@ export async function startGuard({ env, rules = {}, shared = false, onEvent, pro
       chmodSync(dir, 0o755); // set here, whatever the umask
       for (const file of [own, all]) chmodSync(file, 0o644);
     }
-    proxy = await startProxy({ ca, swaps, onEvent, ...proxyOptions });
+    proxy = await startProxy({ ca, swaps, allowedHosts, onEvent, ...proxyOptions });
 
     const url = `http://127.0.0.1:${proxy.port}`;
     const settings = {

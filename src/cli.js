@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createWriteStream, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { parseArgs } from "node:util";
-import { parseRule } from "./decoys.js";
+import { parseAllowed, parseRule } from "./decoys.js";
 import { startGuard } from "./guard.js";
 
 const HELP = `decoy-keys: run a coding agent without giving it your real API keys.
@@ -17,6 +17,9 @@ Usage
 Options
   --key <NAME=host[:header]>  guard another key (repeatable). The header is
                               "authorization" with Bearer unless you name one
+  --allow <site[,site]>       let the command reach only these sites and the ones
+                              its keys are for (repeatable)
+  --allow-none                only the sites its keys are for
   --strict                    stop if a variable that looks secret is not guarded
   --log <path>                append each request's host, method, path and outcome,
                               one JSON object a line
@@ -45,12 +48,15 @@ export async function main(argv, { env = process.env, proxy } = {}) {
   let options;
   let words;
   const rules = {};
+  let allowedHosts;
   try {
     ({ values: options, positionals: words } = parseArgs({
       args: own,
       allowPositionals: true,
       options: {
         key: { type: "string", multiple: true },
+        allow: { type: "string", multiple: true },
+        "allow-none": { type: "boolean" },
         strict: { type: "boolean" },
         log: { type: "string" },
         quiet: { type: "boolean" },
@@ -64,6 +70,8 @@ export async function main(argv, { env = process.env, proxy } = {}) {
       if (!env[name]) throw new Error(`${name} is not set, so --key ${text} has nothing to guard.`);
       rules[name] = rule;
     }
+    if (options.allow && options["allow-none"]) throw new Error("--allow and --allow-none cannot go together.");
+    if (options.allow || options["allow-none"]) allowedHosts = [...new Set((options.allow ?? []).flatMap(parseAllowed))];
   } catch (error) {
     say(error.message);
     return 2;
@@ -87,17 +95,20 @@ export async function main(argv, { env = process.env, proxy } = {}) {
   log?.on("error", (error) => say(`cannot write the log: ${error.message}`));
   let used = 0;
   let refused = 0;
+  const blocked = new Set();
   let guard;
   const signals = catchSignals();
   try {
     guard = await startGuard({
       env,
       rules,
+      allowedHosts,
       shared: serving,
       proxy,
       onEvent: (event) => {
         if (event.swapped) used += 1;
         if (event.kind === "refused") refused += 1;
+        if (event.reason === "not on the list of allowed sites") blocked.add(event.port === 443 ? event.host : `${event.host}:${event.port}`);
         log?.write(`${JSON.stringify({ time: new Date().toISOString(), ...event })}\n`);
       },
     });
@@ -116,6 +127,7 @@ export async function main(argv, { env = process.env, proxy } = {}) {
   }
   if (!options.quiet) {
     for (const { name, hosts } of guard.guarded) say(`${name} is a decoy; the real one goes only to ${hosts.join(", ")}`);
+    if (allowedHosts) say(`the proxy reaches only ${[...new Set([...guard.guarded.flatMap(({ hosts }) => hosts), ...allowedHosts])].join(", ")}`);
     if (guard.unguarded.length) say(`passed through as they are: ${guard.unguarded.join(", ")}`);
     if (serving) say(`ready. Settings are in ${options.settings}. Stop with Ctrl-C.`);
   }
@@ -125,6 +137,10 @@ export async function main(argv, { env = process.env, proxy } = {}) {
   if (serving) rmSync(options.settings, { force: true });
   log?.end();
   if (!options.quiet && (used || refused)) say(`the real keys were used in ${used} ${used === 1 ? "request" : "requests"}${refused ? `, and ${refused} ${refused === 1 ? "was" : "were"} refused` : ""}`);
+  if (!options.quiet && blocked.size) {
+    const names = [...blocked].slice(0, 10);
+    say(`not on the list, so not reached: ${names.join(", ")}${blocked.size > names.length ? `, and ${blocked.size - names.length} more` : ""}`);
+  }
   return status;
 }
 

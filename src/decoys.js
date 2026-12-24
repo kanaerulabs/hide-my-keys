@@ -43,6 +43,20 @@ export function parseRule(text) {
 }
 
 /**
+ * The sites of one --allow: exact host names, separated by commas.
+ * @returns {string[]}
+ */
+export function parseAllowed(text) {
+  return text.split(",").map((part) => {
+    const host = part.trim().toLowerCase();
+    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host)) {
+      throw new Error(`not a site: ${part.trim() || "(empty)"}. Write exact host names, like github.com, with no https://, port or *.`);
+    }
+    return host;
+  });
+}
+
+/**
  * Replaces every key the rules name. `env` is not modified.
  *
  * @param {Record<string, string | undefined>} env

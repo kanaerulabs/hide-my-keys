@@ -10,6 +10,9 @@
  *   a fresh, verified TLS connection to that same host.
  * - Any other host: a tunnel the proxy cannot see into. A decoy sent there is
  *   worthless.
+ * - With `allowedHosts`, a host outside it, or a port other than 443: refused.
+ *   An address inside a private network is refused too, also when an allowed
+ *   name resolves to one.
  * - A loopback, link-local or unspecified address, a cloud metadata address, or
  *   one of this machine's own: refused, so the proxy is no way to reach local
  *   services. That holds for every spelling of such an address and for a name
@@ -59,6 +62,7 @@ const CLOSE_WITH = (status, text = "") => `HTTP/1.1 ${status}\r\nconnection: clo
  * @param {object} options
  * @param {ReturnType<typeof import("./certificates.js").createCertificateAuthority>} options.ca
  * @param {readonly Swap[]} options.swaps
+ * @param {readonly string[]} [options.allowedHosts] exact names; when given, nothing else is reachable but the hosts the keys are for
  * @param {(event: ProxyEvent) => void} [options.onEvent]
  * @param {number} [options.dialTimeoutMs] how long a tunnel or WebSocket may take to reach its upstream
  * @param {string[]} [options.upstreamCa] for tests: what to trust in place of the public roots
@@ -66,10 +70,12 @@ const CLOSE_WITH = (status, text = "") => `HTTP/1.1 ${status}\r\nconnection: clo
  * @param {typeof dns.lookup} [options.resolve] for tests: the resolver
  * @returns {Promise<{ port: number, close: () => Promise<void> }>}
  */
-export async function startProxy({ ca, swaps, onEvent, upstreamCa, dialTarget, dialTimeoutMs = 30_000, resolve = dns.lookup }) {
+export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa, dialTarget, dialTimeoutMs = 30_000, resolve = dns.lookup }) {
   const emit = (event) => onEvent?.(event);
   const openedHosts = new Set(swaps.flatMap((swap) => swap.hosts));
-  const lookup = publicAddressLookup(resolve);
+  const reachable = allowedHosts && new Set([...openedHosts, ...allowedHosts]);
+  const isRefused = reachable ? isNotPublic : isPrivateLiteral;
+  const lookup = publicAddressLookup(resolve, isRefused);
   const dialOf = (target) => dialTarget?.(target.host, target.port) ?? target;
 
   // Every socket the proxy accepts or opens is tracked the moment it exists,
@@ -227,6 +233,12 @@ export async function startProxy({ ca, swaps, onEvent, upstreamCa, dialTarget, d
       client.end(CLOSE_WITH("400 Bad Request"));
       return;
     }
+    // The list first: it needs no look at the address, and says which setting to change.
+    if (reachable && (target.port !== 443 || !reachable.has(target.host))) {
+      emit({ kind: "refused", ...target, status: 403, reason: "not on the list of allowed sites" });
+      client.end(CLOSE_WITH("403 Forbidden", `decoy-keys: ${target.host}:${target.port} is not on the list of allowed sites\n`));
+      return;
+    }
     if (isPrivateLiteral(target.host)) {
       emit({ kind: "refused", ...target, status: 403, reason: "address not reachable through the proxy" });
       client.end(CLOSE_WITH("403 Forbidden"));
@@ -375,14 +387,14 @@ const PRIVATE_ADDRESS = "EPRIVATEADDRESS";
 
 /**
  * A `net` lookup over `resolve` that fails a name resolving to any address
- * `isPrivateLiteral` refuses. Every resolved address must pass, since the
+ * `isRefused` does. Every resolved address must pass, since the
  * socket may try any of them.
  */
-export function publicAddressLookup(resolve) {
+export function publicAddressLookup(resolve, isRefused = isPrivateLiteral) {
   return (hostname, options, callback) => resolve(hostname, options, (error, address, family) => {
     if (error) return callback(error, address, family);
     const addresses = typeof address === "string" ? [address] : address.map((entry) => entry.address);
-    if (addresses.some(isPrivateLiteral)) {
+    if (addresses.some(isRefused)) {
       const refused = Object.assign(new Error(`${hostname} resolves to an address the proxy does not reach`), { code: PRIVATE_ADDRESS });
       return callback(refused, "", 0);
     }
@@ -417,6 +429,28 @@ export function isPrivateLiteral(host) {
     return isPrivateLiteral([groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join("."));
   }
   return host === "localhost" || host.endsWith(".localhost");
+}
+
+/**
+ * Whether an address is anything but a public one. Used with a list of allowed
+ * sites: a name on it that resolves into a private network is not the site
+ * that was allowed.
+ */
+export function isNotPublic(host) {
+  if (isPrivateLiteral(host)) return true;
+  if (net.isIPv4(host)) {
+    const [a, b, c] = host.split(".").map(Number);
+    return a === 10 || (a === 100 && b >= 64 && b <= 127) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) || (a === 203 && b === 0 && c === 113) || a >= 224;
+  }
+  // Only 2000::/3 is handed out for public use. Teredo, the documentation
+  // range and 6to4 lie inside it, and NAT64 outside it carries public IPv4.
+  const groups = ipv6Groups(host);
+  const [first, second] = groups;
+  if (first === 0x64 && second === 0xff9b && groups.slice(2, 6).every((group) => group === 0)) {
+    return isNotPublic([groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join("."));
+  }
+  return (first & 0xe000) !== 0x2000 || (first === 0x2001 && (second === 0 || second === 0xdb8)) || first === 0x2002;
 }
 
 /** AWS (`fd00:ec2::/32`) and Google Cloud (`fd20:ce::/32`). */
