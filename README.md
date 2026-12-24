@@ -96,4 +96,4 @@ If you want a hosted vault, team policies or a full sandbox, there are bigger pr
 
 Found a hole? See [SECURITY.md](SECURITY.md). Everything else: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-[Apache License 2.0](LICENSE).
+[MIT](LICENSE).

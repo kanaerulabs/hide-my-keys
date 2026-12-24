@@ -21,6 +21,6 @@ What we hold to:
 
 A change to `src/proxy.js` or `src/certificates.js` needs a test that fails without it. Use made-up keys in tests and issues, never real ones.
 
-By opening a pull request you agree that your contribution is licensed under the Apache License 2.0, as section 5 of the license says.
+By opening a pull request you agree that your contribution is licensed under the MIT License, like the rest of the project.
 
 We are a small team and read issues about once a week. Security reports come first.
