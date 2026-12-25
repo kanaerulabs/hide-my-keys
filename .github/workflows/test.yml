@@ -10,10 +10,7 @@ permissions:
 
 jobs:
   linux:
-    # While this repository is private, Linux runs on Jog. Once it is public,
-    # Linux runs on GitHub's machines too, which cost nothing there and are
-    # safe for pull requests from forks.
-    runs-on: ${{ github.event.repository.private && 'jog' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -28,8 +25,6 @@ jobs:
       - run: npm test
 
   other-systems:
-    # macOS, on GitHub's machines, once the repository is public.
-    if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
