@@ -1,0 +1,27 @@
+name: Try the npm version
+
+# Run by hand after a release: installs the package from npm on a clean machine
+# and checks that a command sees a decoy and stays within its allowed sites.
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  npx:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    env:
+      ANTHROPIC_API_KEY: made-up-key-for-this-check
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npx --yes hide-my-keys --version
+      - name: The command gets a decoy, and still reaches the web
+        run: npx --yes hide-my-keys -- sh -c 'test -n "$ANTHROPIC_API_KEY" && test "$ANTHROPIC_API_KEY" != made-up-key-for-this-check && curl -fsS -o /dev/null https://registry.npmjs.org/'
+      - name: With --allow-none it reaches nothing else
+        run: npx --yes hide-my-keys --allow-none -- sh -c '! curl -fsS -o /dev/null https://registry.npmjs.org/'
