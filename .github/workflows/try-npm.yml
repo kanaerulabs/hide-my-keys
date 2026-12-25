@@ -22,6 +22,6 @@ jobs:
           node-version: 24
       - run: npx --yes hide-my-keys --version
       - name: The command gets a decoy, and still reaches the web
-        run: npx --yes hide-my-keys -- sh -c 'test -n "$ANTHROPIC_API_KEY" && test "$ANTHROPIC_API_KEY" != made-up-key-for-this-check && curl -fsS -o /dev/null https://registry.npmjs.org/'
+        run: npx --yes hide-my-keys -- sh -c 'test -n "$ANTHROPIC_API_KEY" || exit 1; case "$ANTHROPIC_API_KEY" in made-up*) exit 1;; esac; curl -fsS -o /dev/null https://registry.npmjs.org/'
       - name: With --allow-none it reaches nothing else
         run: npx --yes hide-my-keys --allow-none -- sh -c '! curl -fsS -o /dev/null https://registry.npmjs.org/'
