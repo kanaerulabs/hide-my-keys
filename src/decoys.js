@@ -27,7 +27,9 @@ export const BASE_URLS = {
 };
 
 /** Variables that look like they hold a secret, to report the ones left alone. */
-export const LOOKS_SECRET = /(?:^|_)(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|ACCESS_KEY_ID)$/;
+export const LOOKS_SECRET = /(?:^|_)(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|PAT|ACCESS_KEY_ID)(?:_?\d+)?$/;
+/** An address with a password in it, as a DATABASE_URL often is. */
+const HOLDS_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]*:[^/\s@]+@/i;
 
 const MIN_LENGTH = 16;
 
@@ -37,7 +39,7 @@ const MIN_LENGTH = 16;
  */
 export function parseRule(text) {
   const match = /^([A-Za-z_][A-Za-z0-9_]*)=([^:]+)(?::([A-Za-z0-9-]+))?$/.exec(text);
-  if (!match) throw new Error(`not a key rule: ${text}. Write NAME=host or NAME=host:header.`);
+  if (!match || /^\d+$/.test(match[3] ?? "")) throw new Error(`not a key rule: ${text}. Write NAME=host or NAME=host:header.`);
   const [, name, hosts, header = "authorization"] = match;
   return [name, { hosts: hosts.split(",").map((host) => canonicalHost(host.trim())), header: header.toLowerCase() }];
 }
@@ -73,7 +75,7 @@ export function replaceKeys(env, rules, randomBytes) {
   for (const [name, rule] of Object.entries(rules)) {
     const real = env[name];
     if (!real) continue;
-    if (real.length < MIN_LENGTH || !/^[\x21-\x7e]+$/.test(real)) throw new Error(`${name} does not look like a key, so it cannot be guarded.`);
+    if (real.length < MIN_LENGTH || !/^[\x21-\x7e]+$/.test(real)) throw new Error(`${name} does not look like a key, so it cannot be guarded. If the command does not need it, unset it for this run.`);
     const known = byReal.get(real);
     if (known && (known.header !== rule.header || known.hosts.join() !== rule.hosts.join())) {
       throw new Error(`${name} holds the same key as another variable with a different rule.`);
@@ -94,7 +96,7 @@ export function replaceKeys(env, rules, randomBytes) {
     replaced[name] = text;
     names.add(name);
   }
-  const unguarded = Object.keys(env).filter((name) => env[name] && LOOKS_SECRET.test(name) && !names.has(name)).sort();
+  const unguarded = Object.keys(env).filter((name) => env[name] && (LOOKS_SECRET.test(name) || HOLDS_PASSWORD.test(env[name])) && !names.has(name)).sort();
   return { env: replaced, swaps: [...byReal.values()], guarded, unguarded };
 }
 
@@ -102,13 +104,13 @@ const LETTERS_AND_DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 
 /**
  * A value shaped like `real` that opens nothing: the same public prefix
- * (`sk-ant-api03-`, `sk-proj-`) and length, with everything after it drawn at
+ * (`sk-ant-api03-`, `sk-proj-`, `AIza`) and length, with everything after it drawn at
  * random. Tools check the shape of a key before they use it.
  */
 export function makeDecoy(real, randomBytes) {
   // Short lower-case words with at most two digits are a key's type. Anything else at
   // the front could be part of the secret, and is redrawn.
-  const typed = /^(?:[a-z]{2,8}\d{0,2}[-_]){1,3}/.exec(real)?.[0] ?? "";
+  const typed = /^(?:AIza|(?:(?:[a-z]{2,8}\d{0,2}|v\d)[-_]){1,3})/.exec(real)?.[0] ?? "";
   const prefix = real.length - typed.length >= MIN_LENGTH ? typed : "";
   for (;;) {
     let decoy = prefix;

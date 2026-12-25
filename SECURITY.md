@@ -9,6 +9,6 @@ What counts:
 - The proxy reaches loopback, a metadata address or the machine's own services.
 - The certificate authority's key leaves the process, or its certificate is trusted by anything but the guarded command.
 
-What we already know, and the readme says: a command running as the same user can find the key by looking for it, a guarded command can use the key through the proxy while it runs, and a program that ignores the proxy settings is not held to the list of allowed sites.
+What we already know, and the readme says: a command running as the same user can find the key by looking for it, a guarded command can use the key through the proxy while it runs, a program that ignores the proxy settings is not held to the list of allowed sites, and a site on the list can lead to others that share its address, on the big hosting networks.
 
 Fixes go into the latest version only. This project has not had an outside security audit.

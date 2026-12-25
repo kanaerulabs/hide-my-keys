@@ -76,6 +76,9 @@ export async function startGuard({ env, rules = {}, allowedHosts, shared = false
     const settings = {
       HTTPS_PROXY: url,
       https_proxy: url,
+      // Only with a list of allowed sites: the proxy answers plain http with a
+      // refusal, and without the list such requests are none of its business.
+      ...(allowedHosts && { HTTP_PROXY: url, http_proxy: url, ALL_PROXY: url, all_proxy: url }),
       NO_PROXY,
       no_proxy: NO_PROXY,
       NODE_USE_ENV_PROXY: "1", // Node's own fetch ignores HTTPS_PROXY without it

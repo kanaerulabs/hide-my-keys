@@ -61,7 +61,12 @@ npx hide-my-keys --allow github.com,registry.npmjs.org -- claude
 npx hide-my-keys --allow-none -- claude       # only the sites your keys are for
 ```
 
-Names are exact: `github.com` does not cover `api.github.com`. Only port 443 is open, so `git` over SSH does not work, and a name that leads into a private network is refused. The sites your guarded keys are for are always on the list.
+Names are exact: `github.com` does not cover `api.github.com`. Only port 443 is open, plain `http://` is refused, and so is a name that leads into a private network. The sites your guarded keys are for are always on the list.
+
+Two things get past the list:
+
+- **Programs that don't use the proxy.** `git` over SSH is one, so prefer `https://` remotes. [Two firewall rules](#close-the-way-around-it) stop them all.
+- **Sites that share a front door.** Big hosting networks serve many sites from one address. If one of them is on your list, a program that sets out to can ask for another site there. The proxy doesn't look inside those connections, so it can't tell.
 
 At the end it prints the sites that were refused, so you can see what to add. Allow a site only if you would let the agent post your code there: anything it can reach, it can write to.
 
@@ -73,7 +78,7 @@ This is the setup that keeps the key from an agent that goes looking. Make a use
 npx hide-my-keys serve --settings guard.env
 
 # in another terminal
-sudo install -o agent -m 600 guard.env /home/agent/guard.env
+sudo install -o agent -m 600 guard.env ~agent/guard.env
 sudo -iu agent
 . ~/guard.env && claude
 ```
@@ -85,23 +90,23 @@ The settings file holds decoys in place of the guarded keys. While the proxy run
 `--allow` works on programs that use the proxy. On Linux, when the agent runs as another user, two firewall rules make the proxy its only way out:
 
 ```sh
-sudo iptables  -A OUTPUT -m owner --uid-owner agent ! -o lo -j REJECT
-sudo ip6tables -A OUTPUT -m owner --uid-owner agent ! -o lo -j REJECT
+sudo iptables  -I OUTPUT -m owner --uid-owner agent ! -o lo -j REJECT
+sudo ip6tables -I OUTPUT -m owner --uid-owner agent ! -o lo -j REJECT
 ```
 
-They last until the machine restarts. The agent can still reach services on your own machine, the DNS resolver among them.
+They go in front of any rules you have, and last until the machine restarts. The agent can still reach services on your own machine, the DNS resolver among them.
 
 ## How it works
 
-1. It draws a decoy for each key: same public prefix, same length, random after that. If the key appears in any other variable, it is replaced there too.
+1. It draws a decoy for each key: same length, and the same first letters where those only say what kind of key it is. If the key appears in any other variable, it is replaced there too.
 2. It makes a certificate authority in memory for this run and starts a proxy on `127.0.0.1`.
 3. It starts your command with the decoys, the proxy's address and that authority's certificate. The certificate is trusted by that command only. Nothing is added to your system.
 4. The proxy looks inside connections to the hosts your keys are for, and no others. There it swaps the decoy for the real key and sends the request on over a normal, verified TLS connection.
 5. Every other connection is passed along unopened, or refused if you gave a list and it isn't on it.
 
-A decoy in the wrong place gets a 403 that says so: another guarded host, another header, the address. Requests to loopback, cloud metadata addresses and your own machine are refused.
+A decoy in the wrong place gets a 403 that says so: another guarded host, another header, the address. Requests through the proxy to loopback, cloud metadata addresses and your own machine are refused.
 
-That is about 1,200 lines in five files, comments included, with nothing to install underneath. Please read them before you trust them with a key: start at [`src/proxy.js`](src/proxy.js).
+That is about 1,250 lines in five files, comments included, with nothing to install underneath. Please read them before you trust them with a key: start at [`src/proxy.js`](src/proxy.js).
 
 ## Good to know
 

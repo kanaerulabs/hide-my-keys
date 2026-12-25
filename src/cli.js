@@ -4,6 +4,7 @@ import { constants } from "node:os";
 import { parseArgs } from "node:util";
 import { parseAllowed, parseRule } from "./decoys.js";
 import { startGuard } from "./guard.js";
+import { NOT_ALLOWED } from "./proxy.js";
 
 const HELP = `hide-my-keys: run a coding agent without giving it your real API keys.
 
@@ -108,7 +109,7 @@ export async function main(argv, { env = process.env, proxy } = {}) {
       onEvent: (event) => {
         if (event.swapped) used += 1;
         if (event.kind === "refused") refused += 1;
-        if (event.reason === "not on the list of allowed sites") blocked.add(event.port === 443 ? event.host : `${event.host}:${event.port}`);
+        if (event.reason === NOT_ALLOWED) blocked.add(event.port === 443 ? event.host : `${event.host}:${event.port}`);
         log?.write(`${JSON.stringify({ time: new Date().toISOString(), ...event })}\n`);
       },
     });

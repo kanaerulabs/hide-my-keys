@@ -53,6 +53,9 @@ import { canonicalHost } from "./certificates.js";
  * @property {string} [reason]
  */
 
+/** The reason in the event for anything the list of allowed sites stops. */
+export const NOT_ALLOWED = "not on the list of allowed sites";
+
 const OPENED = Symbol("hide-my-keys.opened");
 const CLOSE_WITH = (status, text = "") => `HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(text)}\r\n\r\n${text}`;
 
@@ -208,9 +211,31 @@ export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa,
     upstream.once("secureConnect", () => {
       emit({ kind: "upgrade", ...about, swapped: edit.swapped });
       upstream.write(requestHead(req, edit.headers));
-      if (head.length) upstream.write(head);
-      upstream.pipe(client);
-      client.pipe(upstream);
+      // What the client sends next goes on only once the provider has switched
+      // protocols. After any other answer it would be a second request, and one
+      // nobody has checked.
+      let reply = Buffer.alloc(0);
+      const readHead = (chunk) => {
+        reply = Buffer.concat([reply, chunk]);
+        const end = reply.indexOf("\r\n\r\n");
+        if (end < 0) {
+          if (reply.length > 65536) fail();
+          return;
+        }
+        upstream.off("data", readHead);
+        upstream.pause();
+        if (/^HTTP\/1\.1 101 /.test(reply.toString("latin1", 0, 13))) {
+          client.write(reply);
+          if (head.length) upstream.write(head);
+          client.pipe(upstream);
+        } else {
+          const lines = reply.toString("latin1", 0, end).split("\r\n").filter((line) => !/^(?:connection|keep-alive):/i.test(line));
+          client.write(Buffer.concat([Buffer.from(`${lines.join("\r\n")}\r\nconnection: close`, "latin1"), reply.subarray(end)]));
+          client.resume();
+        }
+        upstream.pipe(client);
+      };
+      upstream.on("data", readHead);
     });
     const fail = () => {
       client.destroy();
@@ -222,7 +247,14 @@ export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa,
 
   // Plain-HTTP proxying is not offered: no key ever goes on a cleartext
   // request, and nothing else needs this listener.
-  const outer = http.createServer((_req, res) => {
+  const outer = http.createServer((req, res) => {
+    const wanted = URL.canParse(req.url ?? "") ? new URL(req.url) : undefined; // `GET http://site/`
+    if (reachable && wanted) {
+      const port = Number(wanted.port || 80);
+      emit({ kind: "refused", host: wanted.hostname, port, status: 403, reason: NOT_ALLOWED });
+      res.writeHead(403, { "content-type": "text/plain" }).end(`hide-my-keys: plain http is not allowed; ${wanted.hostname} can only be reached over https, if it is on the list\n`);
+      return;
+    }
     res.writeHead(405, { "content-type": "text/plain" }).end("hide-my-keys: CONNECT only\n");
   });
   outer.on("connection", track);
@@ -235,7 +267,7 @@ export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa,
     }
     // The list first: it needs no look at the address, and says which setting to change.
     if (reachable && (target.port !== 443 || !reachable.has(target.host))) {
-      emit({ kind: "refused", ...target, status: 403, reason: "not on the list of allowed sites" });
+      emit({ kind: "refused", ...target, status: 403, reason: NOT_ALLOWED });
       client.end(CLOSE_WITH("403 Forbidden", `hide-my-keys: ${target.host}:${target.port} is not on the list of allowed sites\n`));
       return;
     }

@@ -769,3 +769,56 @@ test("isNotPublic tells public addresses from every other kind", () => {
   }
   for (const address of ["1.1.1.1", "172.32.0.1", "192.169.0.1", "100.128.0.1", "2606:4700:4700::1111", "64:ff9b::1.1.1.1"]) assert.equal(isNotPublic(address), false, address);
 });
+
+test("with a list of allowed sites, plain http is refused and reported", async () => {
+  const h = await harness({ allowedHosts: ["docs.example.org"] });
+  try {
+    for (const url of ["http://evil.example/x?secret=1", "http://docs.example.org/", "http://evil.example:8080/"]) {
+      const status = await new Promise((resolve, reject) => {
+        http.request({ host: "127.0.0.1", port: h.proxyPort, method: "POST", path: url }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }).on("error", reject).end("my source code");
+      });
+      assert.equal(status, 403, url);
+    }
+    assert.deepEqual(h.events.map(({ kind, host, port }) => [kind, host, port]), [["refused", "evil.example", 80], ["refused", "docs.example.org", 80], ["refused", "evil.example", 8080]]);
+    assert.ok(!JSON.stringify(h.events).includes("secret"));
+  } finally {
+    await h.close();
+  }
+});
+
+test("after a refused upgrade, nothing more is passed on", async () => {
+  const roots = createCertificateAuthority();
+  const leaf = roots.issueServerCertificate("api.openai.com");
+  const received = [];
+  // A provider that declines the upgrade and keeps the connection open.
+  const server = tls.createServer({ key: leaf.keyPem, cert: leaf.certificatePem }, (socket) => {
+    socket.on("error", () => { });
+    socket.on("data", (chunk) => {
+      received.push(String(chunk));
+      socket.write("HTTP/1.1 426 Upgrade Required\r\nconnection: keep-alive\r\ncontent-length: 2\r\n\r\nno");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const ca = createCertificateAuthority();
+  const proxy = await startProxy({ ca, swaps: SWAPS, upstreamCa: [roots.certificatePem], dialTarget: () => ({ host: "127.0.0.1", port: server.address().port }) });
+  try {
+    const secure = await startUpgrade(proxy.port, ca.certificatePem);
+    let reply = "";
+    await new Promise((resolve) => secure.on("data", (chunk) => (reply += chunk).endsWith("no") && resolve()));
+    assert.match(reply, /^HTTP\/1\.1 426 /);
+    assert.match(reply, /\r\nconnection: close\r\n/);
+    assert.doesNotMatch(reply, /keep-alive/);
+    secure.write("GET /second HTTP/1.1\r\nhost: evil.example\r\n\r\n");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(received.length, 1);
+    const closed = new Promise((resolve) => secure.once("close", resolve));
+    secure.destroy();
+    await closed;
+  } finally {
+    await proxy.close();
+    server.close();
+  }
+});
