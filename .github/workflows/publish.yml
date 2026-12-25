@@ -28,6 +28,12 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm test
       - run: npm publish --dry-run --ignore-scripts --access public
+      - name: Check that npm accepts the token
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::error::The NPM_TOKEN secret is not set in this repository."; exit 1; fi
+          npm whoami > /dev/null && echo "npm accepts the token."
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - if: ${{ inputs.publish }}
         run: npm publish --provenance --ignore-scripts --access public
         env:
