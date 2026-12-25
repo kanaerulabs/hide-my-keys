@@ -53,7 +53,7 @@ import { canonicalHost } from "./certificates.js";
  * @property {string} [reason]
  */
 
-const OPENED = Symbol("decoy-keys.opened");
+const OPENED = Symbol("hide-my-keys.opened");
 const CLOSE_WITH = (status, text = "") => `HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(text)}\r\n\r\n${text}`;
 
 /**
@@ -134,7 +134,7 @@ export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa,
   const inner = http.createServer((req, res) => {
     const { target, about, edit } = prepare(req);
     if (edit.refused) {
-      res.writeHead(403, { "content-type": "text/plain" }).end(`decoy-keys: ${edit.refused}\n`);
+      res.writeHead(403, { "content-type": "text/plain" }).end(`hide-my-keys: ${edit.refused}\n`);
       return;
     }
     const upstream = https.request(
@@ -200,7 +200,7 @@ export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa,
   inner.on("upgrade", (req, client, head) => {
     const { target, about, edit } = prepare(req);
     if (edit.refused) {
-      client.end(CLOSE_WITH("403 Forbidden", `decoy-keys: ${edit.refused}\n`));
+      client.end(CLOSE_WITH("403 Forbidden", `hide-my-keys: ${edit.refused}\n`));
       return;
     }
     const upstream = tls.connect({ ...dialOf(target), servername: target.host, lookup, ca: upstreamCa, rejectUnauthorized: true, ALPNProtocols: ["http/1.1"] });
@@ -223,7 +223,7 @@ export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa,
   // Plain-HTTP proxying is not offered: no key ever goes on a cleartext
   // request, and nothing else needs this listener.
   const outer = http.createServer((_req, res) => {
-    res.writeHead(405, { "content-type": "text/plain" }).end("decoy-keys: CONNECT only\n");
+    res.writeHead(405, { "content-type": "text/plain" }).end("hide-my-keys: CONNECT only\n");
   });
   outer.on("connection", track);
   outer.on("connect", (req, client, head) => {
@@ -236,7 +236,7 @@ export async function startProxy({ ca, swaps, allowedHosts, onEvent, upstreamCa,
     // The list first: it needs no look at the address, and says which setting to change.
     if (reachable && (target.port !== 443 || !reachable.has(target.host))) {
       emit({ kind: "refused", ...target, status: 403, reason: "not on the list of allowed sites" });
-      client.end(CLOSE_WITH("403 Forbidden", `decoy-keys: ${target.host}:${target.port} is not on the list of allowed sites\n`));
+      client.end(CLOSE_WITH("403 Forbidden", `hide-my-keys: ${target.host}:${target.port} is not on the list of allowed sites\n`));
       return;
     }
     if (isPrivateLiteral(target.host)) {

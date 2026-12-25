@@ -24,7 +24,7 @@ const CLOCK_SKEW_MS = 60 * 60 * 1000;
 export function createCertificateAuthority(options = {}) {
   const now = options.now ?? (() => new Date());
   const validityMs = options.validityMs ?? DEFAULT_VALIDITY_MS;
-  const commonName = options.commonName ?? "decoy-keys (this run only)";
+  const commonName = options.commonName ?? "hide-my-keys (this run only)";
   const caKeys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const caSpki = spkiDer(caKeys.publicKey);
   const caKeyId = keyIdentifier(caSpki);

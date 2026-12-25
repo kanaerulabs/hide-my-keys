@@ -37,7 +37,7 @@ const NO_PROXY = "localhost,127.0.0.1,::1";
 export async function startGuard({ env, rules = {}, allowedHosts, shared = false, onEvent, proxy: proxyOptions = {} }) {
   const allRules = { ...DEFAULT_RULES, ...rules };
   for (const name of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]) {
-    if (env[name]) throw new Error(`${name} is already set. decoy-keys cannot pass requests on to another proxy.`);
+    if (env[name]) throw new Error(`${name} is already set. hide-my-keys cannot pass requests on to another proxy.`);
   }
   for (const [setting, key] of Object.entries(BASE_URLS)) {
     if (!env[setting] || !env[key]) continue;
@@ -57,11 +57,11 @@ export async function startGuard({ env, rules = {}, allowedHosts, shared = false
 
   const ca = createCertificateAuthority();
   // The usual temporary folder can be closed to other users, as on macOS.
-  const dir = mkdtempSync(join(shared ? "/tmp" : tmpdir(), "decoy-keys-"));
+  const dir = mkdtempSync(join(shared ? "/tmp" : tmpdir(), "hide-my-keys-"));
   let proxy;
   try {
     // Certificates are public. The authority's key stays in this process.
-    const own = join(dir, "decoy-keys.pem");
+    const own = join(dir, "hide-my-keys.pem");
     const all = join(dir, "all-roots.pem");
     const added = env.NODE_EXTRA_CA_CERTS && existsSync(env.NODE_EXTRA_CA_CERTS) ? readFileSync(env.NODE_EXTRA_CA_CERTS, "utf8") : "";
     writeFileSync(own, `${added}\n${ca.certificatePem}`);

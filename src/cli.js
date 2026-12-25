@@ -5,12 +5,12 @@ import { parseArgs } from "node:util";
 import { parseAllowed, parseRule } from "./decoys.js";
 import { startGuard } from "./guard.js";
 
-const HELP = `decoy-keys: run a coding agent without giving it your real API keys.
+const HELP = `hide-my-keys: run a coding agent without giving it your real API keys.
 
 Usage
-  decoy-keys [options] -- <command> [arguments]
+  hide-my-keys [options] -- <command> [arguments]
       Run the command with decoys in place of your keys.
-  decoy-keys serve [options] --settings <path>
+  hide-my-keys serve [options] --settings <path>
       Keep the proxy running for a command that another user starts, and write
       the settings that command needs to a new file, removed at the end.
 
@@ -43,7 +43,7 @@ function split(argv) {
 
 /** @returns {Promise<number>} the exit code */
 export async function main(argv, { env = process.env, proxy } = {}) {
-  const say = (text) => process.stderr.write(`decoy-keys: ${text}\n`);
+  const say = (text) => process.stderr.write(`hide-my-keys: ${text}\n`);
   const [own, command] = split(argv);
   let options;
   let words;
@@ -86,7 +86,7 @@ export async function main(argv, { env = process.env, proxy } = {}) {
   }
   const serving = words[0] === "serve";
   if (serving ? words.length > 1 || command.length || !options.settings : words.length || !command.length || options.settings) {
-    say("nothing to run. Put the command after --, like: decoy-keys -- claude\n");
+    say("nothing to run. Put the command after --, like: hide-my-keys -- claude\n");
     process.stderr.write(HELP);
     return 2;
   }

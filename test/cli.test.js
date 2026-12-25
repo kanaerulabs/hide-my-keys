@@ -11,7 +11,7 @@ import { main } from "../src/cli.js";
 import { startGuard } from "../src/guard.js";
 
 const REAL = "sk-ant-api03-R3alR3alR3alR3alR3alR3alR3alR3al";
-const BIN = fileURLToPath(new URL("../bin/decoy-keys.js", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/hide-my-keys.js", import.meta.url));
 const BASE = { PATH: process.env.PATH, HOME: tmpdir() };
 
 /** A fake api.anthropic.com, a scratch folder, and what the proxy needs to reach the fake. */
@@ -25,7 +25,7 @@ async function setUp(t) {
     req.on("end", () => res.end("hello"));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const dir = mkdtempSync(join(tmpdir(), "decoy-keys-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "hide-my-keys-test-"));
   t.after(() => {
     server.close();
     rmSync(dir, { recursive: true, force: true });
@@ -170,7 +170,7 @@ test("serve writes settings a shell can load, only for its owner, and removes th
   const { stdout } = spawnSync("sh", ["-c", `. "${file}"; env; echo "file $SSL_CERT_FILE"; ls -l "$SSL_CERT_FILE"`], { env: BASE, encoding: "utf8" });
   assert.match(stdout, /^ANTHROPIC_API_KEY=sk-ant-api03-/m);
   assert.match(stdout, /^HTTPS_PROXY=http:\/\/127\.0\.0\.1:\d+$/m);
-  assert.match(stdout, /^file \/tmp\/decoy-keys-/m);
+  assert.match(stdout, /^file \/tmp\/hide-my-keys-/m);
   assert.match(stdout, /^-rw-r--r--/m, "another user can read the certificate");
   server.removeAllListeners("exit");
   const ended = new Promise((resolve) => server.once("exit", resolve));

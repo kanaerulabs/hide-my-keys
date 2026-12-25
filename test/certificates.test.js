@@ -106,7 +106,7 @@ test("openssl accepts the chain as a TLS server certificate", (t) => {
     return;
   }
   const ca = createCertificateAuthority();
-  const dir = mkdtempSync(join(tmpdir(), "decoy-keys-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "hide-my-keys-test-"));
   try {
     writeFileSync(join(dir, "ca.pem"), ca.certificatePem);
     writeFileSync(join(dir, "leaf.pem"), ca.issueServerCertificate("api.openai.com").certificatePem);

@@ -1,11 +1,11 @@
-# decoy-keys
+# hide-my-keys
 
 Run a coding agent without giving it your real API keys, and choose which sites it may reach.
 
 ```
-$ npx decoy-keys --allow github.com,registry.npmjs.org -- claude
-decoy-keys: ANTHROPIC_API_KEY is a decoy; the real one goes only to api.anthropic.com
-decoy-keys: the proxy reaches only api.anthropic.com, github.com, registry.npmjs.org
+$ npx hide-my-keys --allow github.com,registry.npmjs.org -- claude
+hide-my-keys: ANTHROPIC_API_KEY is a decoy; the real one goes only to api.anthropic.com
+hide-my-keys: the proxy reaches only api.anthropic.com, github.com, registry.npmjs.org
 ```
 
 The agent, and everything it starts, sees a key that looks right and opens nothing. A small proxy on your machine swaps in the real one, only on requests to the provider that key is for. If the decoy ends up in a log, a commit, a chat transcript or a stranger's server, it is worthless there.
@@ -16,7 +16,7 @@ With `--allow`, the same proxy refuses every site you didn't name. Leave it out,
 
 Read this first.
 
-| | `decoy-keys -- agent` | `serve`, with the agent as another user |
+| | `hide-my-keys -- agent` | `serve`, with the agent as another user |
 | --- | --- | --- |
 | The key leaks through the environment: a log, a crash report, a commit, `printenv` in a transcript | Stopped | Stopped |
 | A planted instruction makes the agent send its environment somewhere | Stopped | Stopped |
@@ -32,9 +32,9 @@ It is not a sandbox. If you need to control which files an agent can read, use o
 Needs Node 20 or later, on Linux or macOS. It has no dependencies.
 
 ```sh
-npx decoy-keys -- claude                 # or any other command
-npx decoy-keys -- python my_agent.py
-npx decoy-keys --log requests.jsonl -- claude
+npx hide-my-keys -- claude                 # or any other command
+npx hide-my-keys -- python my_agent.py
+npx hide-my-keys --log requests.jsonl -- claude
 ```
 
 These are guarded when they are set:
@@ -49,7 +49,7 @@ These are guarded when they are set:
 Add others by naming the exact host, and the header if it isn't a Bearer token:
 
 ```sh
-npx decoy-keys --key GROQ_API_KEY=api.groq.com --key MY_KEY=api.example.com:x-api-key -- my-agent
+npx hide-my-keys --key GROQ_API_KEY=api.groq.com --key MY_KEY=api.example.com:x-api-key -- my-agent
 ```
 
 Other variables that look like secrets are passed through, and it tells you which. `--strict` stops instead.
@@ -57,8 +57,8 @@ Other variables that look like secrets are passed through, and it tells you whic
 ### Choose the sites
 
 ```sh
-npx decoy-keys --allow github.com,registry.npmjs.org -- claude
-npx decoy-keys --allow-none -- claude       # only the sites your keys are for
+npx hide-my-keys --allow github.com,registry.npmjs.org -- claude
+npx hide-my-keys --allow-none -- claude       # only the sites your keys are for
 ```
 
 Names are exact: `github.com` does not cover `api.github.com`. Only port 443 is open, so `git` over SSH does not work, and a name that leads into a private network is refused. The sites your guarded keys are for are always on the list.
@@ -70,7 +70,7 @@ At the end it prints the sites that were refused, so you can see what to add. Al
 This is the setup that keeps the key from an agent that goes looking. Make a user for agents once, then:
 
 ```sh
-npx decoy-keys serve --settings guard.env
+npx hide-my-keys serve --settings guard.env
 
 # in another terminal
 sudo install -o agent -m 600 guard.env /home/agent/guard.env
